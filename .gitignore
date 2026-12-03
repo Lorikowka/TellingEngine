@@ -16,25 +16,16 @@ out
 # gradle
 build
 .gradle
-.gradle-local/
-.gradle-sandbox/
 
 # other
 eclipse
 run
-release-test/
-Configure
-Get
-Resolving
 
 # Files from Forge MDK
 forge*changelog.txt
 
-# Stray generated artifacts
-src/generated/resources/*.jar
-
-# runtime logs
-logs
-*.log
-*.log.gz
-runclient_attempt.log
+# Local development output
+.gradle-user-home/
+run-data/
+logs/
+*.class

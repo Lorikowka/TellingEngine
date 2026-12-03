@@ -1,34 +1,44 @@
 modLoader="javafml"
-loaderVersion="[43,)"
-license="All rights reserved"
+loaderVersion="[47,)"
+license="All Rights Reserved"
 
 [[mods]]
-modId="story_engine"
+modId="${mod_id}"
 version="${mod_version}"
 displayName="TellingEngine"
+credits="Original Storytelling contributors"
 authors="Lorikowka"
-description='''
-Сюжетный движок для Minecraft (Forge 1.19.2).
-
-Ветвящиеся диалоги и квесты описываются JSON и меняются на лету:
-— журнал квестов с автоотслеживанием (локации, предметы, добыча блоков, убийства) и наградами;
-— сюжетный чат с иконками NPC и эффектом печатной машинки;
-— контекстные подсказки взаимодействия: HUD «[F] Действие», мировые кольца-маркеры у близких интерактиблов, фолбэк F на ванильное воздействие;
-— интерфейс с кастомными PNG-текстурами и цветами из конфига, без пересборки мода.
-
-Управление — команды под единым корнем /story. Работает без перезагрузки сервера.
+description = '''
+Lua story engine for Minecraft 1.20.1: NPCs, dialogue, quests and in-game editors.
 '''
 
-[[dependencies.story_engine]]
+[[dependencies.${mod_id}]]
     modId="forge"
     mandatory=true
-    versionRange="[43,)"
+    versionRange="[47,)"
     ordering="NONE"
     side="BOTH"
-
-[[dependencies.story_engine]]
+[[dependencies.${mod_id}]]
     modId="minecraft"
     mandatory=true
-    versionRange="[1.19.2,1.20)"
+    versionRange="[1.20.1,1.21)"
     ordering="NONE"
+    side="BOTH"
+[[dependencies.${mod_id}]]
+    modId="hammeranims"
+    mandatory=true
+    versionRange="[20.1.38,)"
+    ordering="AFTER"
+    side="BOTH"
+[[dependencies.${mod_id}]]
+    modId="hammerlib"
+    mandatory=true
+    versionRange="[20.1.48,)"
+    ordering="AFTER"
+    side="BOTH"
+[[dependencies.${mod_id}]]
+    modId="gfbs_gltf"
+    mandatory=true
+    versionRange="[1.5.1,2.0.0)"
+    ordering="AFTER"
     side="BOTH"

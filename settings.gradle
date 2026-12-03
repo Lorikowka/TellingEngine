@@ -1,6 +1,7 @@
 pluginManagement {
     repositories {
         gradlePluginPortal()
+        maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
         maven {
             name = 'MinecraftForge'
             url = 'https://maven.minecraftforge.net/'
@@ -12,4 +13,5 @@ plugins {
     id 'org.gradle.toolchains.foojay-resolver-convention' version '0.7.0'
 }
 
-include 'compiler'
+// The same Java-only build can also run independently with -p portable-core.
+include 'portable-core'

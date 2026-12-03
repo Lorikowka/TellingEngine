@@ -1,9 +1,0 @@
-# Merge these keys into the existing section of config/story_engine-client.toml.
-# Do not add a duplicate TOML section or overwrite your custom UI configuration.
-[interactionHintCustomization.layout]
-scanIntervalTicks = 20
-scanRadius = 3
-maxMarkers = 16
-nearbyMarkers = true
-# Set nearbyMarkers = false to disable area scans completely.
-# Aimed hints and F interaction remain available.
