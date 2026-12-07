@@ -1,4 +1,4 @@
-# Telling Engine
+# TellingEngine — Forge MDK
 
 Сюжетный движок TellingEngine для Minecraft 1.20.1 и Forge 47.4.28. Технический mod ID этой версии — `tellingengine`. Профиль `engine-only` предназначен для новых карт; не открывайте им оригиналы старых миров с ID `storytelling`.
 
@@ -13,15 +13,26 @@
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Java\jdk-17'
 py -3 tools/fetch_forge_dependencies.py
-.\gradlew.bat build
+.\gradlew.bat -PengineOnly build
 ```
 
-В Linux или macOS выполните `python3 tools/fetch_forge_dependencies.py` и `./gradlew build`. Скрипт загружает три внешних мода напрямую с площадок авторов и проверяет SHA-256. Для офлайн-подготовки передайте `--from-directory <папка с официальными JAR>`; локальный кэш `.gradle/tellingengine-mod-dependencies` повторно используется и не коммитится. Для установки готового мода Python не нужен. При первом запуске Gradle и Forge загружают компоненты. Текущая версия исходников — `20.1.34-beta.1`. Для игры нужны TellingEngine, HammerLib, HammerAnimations и GFBS: glTF; версии обязательных зависимостей указаны в `src/main/resources/META-INF/mods.toml`. Портрет NPC из группы `Head` создаётся из glTF-модели и кэшируется.
+В Linux или macOS выполните `python3 tools/fetch_forge_dependencies.py` и `./gradlew -PengineOnly build`. Скрипт загружает три внешних мода напрямую с площадок авторов и проверяет SHA-256. Для офлайн-подготовки передайте `--from-directory <папка с официальными JAR>`; локальный кэш `.gradle/tellingengine-mod-dependencies` повторно используется и не коммитится. Для установки готового мода Python не нужен. При первом запуске Gradle и Forge загружают компоненты. Текущая версия этой ветки — `20.1.34-beta.3`. Для игры нужны TellingEngine, HammerLib, HammerAnimations и GFBS: glTF; версии обязательных зависимостей указаны в `src/main/resources/META-INF/mods.toml`. Портрет NPC из группы `Head` создаётся из glTF-модели и кэшируется. Это снимок исходников Beta.3 для сборки с `-PengineOnly`. Ресурсы старой карты, папка `dist` и её сторонние JAR исключены; профиль обычной сборки старой карты не поддерживается этим снимком.
 
 Зависимости устанавливаются отдельными JAR-файлами: [HammerLib 20.1.50](https://modrinth.com/mod/hammer-lib/version/20.1.50), [HammerAnimations 20.1.57](https://modrinth.com/mod/hammer-animations/version/5mJx2S6N) и [GFBS: glTF 1.5.1](https://www.curseforge.com/minecraft/mc-mods/gfbs-gltf/files/9511785). HammerLib и HammerAnimations запрещают встраивать их классы в JAR другого мода; сборка TellingEngine их не включает.
 
 Актуальная сводка проекта и подготовки беты: [состояние на 28 ноября 2026 года](docs/project-state-2026-11-28.md). Подробная история: [отчёт alpha.66](docs/progress-report-alpha66.md). Дальнейшие шаги: [план развития](docs/engine-expansion-plan.md). Формат новых пакетов: [Story Pack API 1](docs/story-pack-format.md). Повторное создание NPC: [шаблоны и экземпляры](docs/lua-npc-instances.md). Области переменных: [долговременное состояние](docs/lua-persistent-state.md).
 
-Публичная сборка всегда использует [профиль engine-only](docs/engine-only-profile.md) без ресурсов старой карты.
+Для нового тестового мира можно собрать [профиль engine-only](docs/engine-only-profile.md) без ресурсов старой карты.
 
-При новой установке Lua-сценарии находятся в папке игры `TellingEngine/scripts`, а GLB-модели NPC — в `TellingEngine/assets/models`. Если уже существует папка `ST`, мод продолжает использовать `ST/scripts` и `ST/assets/models` без переноса или удаления файлов. Подробности: [docs/story-packs.md](docs/story-packs.md).
+При новой установке Lua-сценарии находятся в папке игры `tellingengine/scripts`, а GLB-модели NPC — в `tellingengine/assets/models`. Если уже существует папка `ST`, мод продолжает использовать `ST/scripts` и `ST/assets/models` без переноса или удаления файлов. Подробности: [docs/story-packs.md](docs/story-packs.md).
+
+## Создание карт
+
+- [Установка beta.3](docs/install-beta3.md)
+- [Справочник по Lua-скриптингу](docs/lua-scripting-reference.md)
+- [Формат Story Pack](docs/story-pack-format.md)
+- [Стартовый Story Pack](examples/starter-story-pack/)
+- [Темы сюжетного интерфейса](docs/story-gui-theme.md)
+- [Замена PNG интерфейса из папки assets/gui](docs/gui-textures.md)
+
+Основа снимка: `d6ad5861ede73b5670f16582dfdae64d882fa5e5` из исходного репозитория. История его коммитов в снимок не переносится.

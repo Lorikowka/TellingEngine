@@ -1,6 +1,8 @@
 package com.storyteam.storytelling.script.story;
 
 import com.storyteam.storytelling.api.SaveOnClose;
+import com.storyteam.storytelling.api.events.EventType;
+import com.storyteam.storytelling.api.itf.IStoryServer;
 import com.storyteam.storytelling.Storytelling;
 import com.storyteam.storytelling.script.ScriptInstance;
 import com.storyteam.storytelling.script.data.ScriptFlagStorage;
@@ -10,14 +12,27 @@ import com.storyteam.storytelling.script.performer.action.RemoveEntityAction;
 import com.storyteam.storytelling.script.performer.builder.ScriptPerformerBuilder;
 import com.storyteam.storytelling.util.world.Location;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerPlayer;
 import org.zeith.hammerlib.api.io.NBTSerializable;
 
 /** One shared Java wrapper for all externally registered Lua stories. */
 @SaveOnClose
 public final class LuaScriptInstance extends ScriptInstance {
+   record ScreenChoice(UUID sender, UUID token, int option) { }
+   record ChoiceChat(UUID sender, String message) { }
+   static final EventType<ChoiceChat> CHOICE_CHAT = new EventType<>("lua_choice_chat", ChoiceChat.class);
+
+   /** Leave general chat waits unchanged; only the current scene player may answer a choice. */
+   public static void postChoiceChat(IStoryServer server, ServerPlayer player, String message) {
+      server.postStoryEvent(CHOICE_CHAT, new ChoiceChat(player.getUUID(), message));
+   }
+   static final EventType<ScreenChoice> SCREEN_CHOICE = new EventType<>("lua_screen_choice", ScreenChoice.class);
+
+   private final LuaStory story;
    public final String definitionHash;
    public String runToken = UUID.randomUUID().toString();
    @NBTSerializable
@@ -32,6 +47,7 @@ public final class LuaScriptInstance extends ScriptInstance {
       if (story == null) {
          throw new IllegalArgumentException("Unregistered Lua story " + id);
       }
+      this.story = story;
       this.definitionHash = story.fingerprint();
       ScriptPerformerBuilder builder = new ScriptPerformerBuilder(this);
       var characters = story.createNpcCharacters();
@@ -59,6 +75,14 @@ public final class LuaScriptInstance extends ScriptInstance {
          (key, saved) -> createParallelBranch(key).deserializeNBT(saved));
    }
 
+   /** Route a screen answer to the current main flow; the action checks its own display identity. */
+   public void selectChoiceFromScreen(UUID sender, int actionIndex, UUID token, int option) {
+      if (actionIndex >= 0 && actionIndex < mainFlow.getActionsAmount()
+         && mainFlow.getActionIndex() == actionIndex && option >= 1 && option <= 6) {
+         mainFlow.getActions().get(actionIndex).handleEvent(SCREEN_CHOICE, new ScreenChoice(sender, token, option));
+      }
+   }
+
    /** Starts a parallel part containing checkpointed waits. */
    void startParallelBranch(String key) {
       parallelBranches.start(key, () -> createParallelBranch(key));
@@ -74,9 +98,13 @@ public final class LuaScriptInstance extends ScriptInstance {
       return parallelBranches.hasStarted();
    }
 
+   /** Branch names for diagnostics, including completed branches. */
+   public List<String> startedParallelBranchNames() {
+      return parallelBranches.keys();
+   }
+
    private ScriptPerformer createParallelBranch(String key) {
-      LuaStory story = env.luaStories.get(getId());
-      if (key.equals("main") || key.equals("setup") || !story.isParallelSafePart(key)) {
+      if (!story.isParallelSafePart(key)) {
          throw new IllegalArgumentException("Lua parallel branch contains an unsupported action: " + key);
       }
       ScriptPerformerBuilder builder = new ScriptPerformerBuilder(this);
@@ -93,7 +121,6 @@ public final class LuaScriptInstance extends ScriptInstance {
 
    /** Reattach NPCs that were spawned before the saved action index. */
    public void restoreNpcEntities() {
-      LuaStory story = env.luaStories.get(getId());
       String prefix = "lua_" + getId() + "_";
       Map<String, Location> spawnedPositions = new HashMap<>();
       int completed = Math.min(mainFlow.getActionIndex(), mainFlow.getActionsAmount());

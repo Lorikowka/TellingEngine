@@ -1,8 +1,8 @@
 # Сюжетные пакеты: формат 1
 
-Старые сценарии `TellingEngine/scripts/900051.lua` работают без манифеста. Их импорт через `require("characters.guide")` ищет файл в `TellingEngine/scripts/characters/guide.lua`.
+Старые сценарии `ST/scripts/900051.lua` работают без манифеста. Их импорт через `require("characters.guide")` ищет файл в `ST/scripts/characters/guide.lua`.
 
-Пакет размещается в `TellingEngine/scripts/packs/<id>/`. В корне пакета лежат `storypack.json`, перечисленные в нём числовые Lua-сценарии и каталоги библиотек Lua. Каждый сценарий пакета использует свой каталог пакета для `require`; чужие пакеты и общие файлы через него недоступны. Пример находится в `examples/story_scripts/packs/demo/`.
+Пакет размещается в `ST/scripts/packs/<id>/`. В корне пакета лежат `storypack.json`, перечисленные в нём числовые Lua-сценарии и каталоги библиотек Lua. Каждый сценарий пакета использует свой каталог пакета для `require`; чужие пакеты и общие файлы через него недоступны. Пример находится в `examples/story_scripts/packs/demo/`.
 
 ```json
 {

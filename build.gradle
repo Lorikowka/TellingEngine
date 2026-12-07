@@ -357,8 +357,16 @@ tasks.register('verifyLuaStories', JavaExec) {
          file('examples/story_scripts/900063.lua').absolutePath,
          file('examples/story_scripts/900064.lua').absolutePath,
          file('examples/story_scripts/900065.lua').absolutePath,
-         file('examples/story_scripts/900066.lua').absolutePath
+         file('examples/story_scripts/900066.lua').absolutePath,
+         file('examples/story_scripts/900255.lua').absolutePath,
+         file('examples/story_scripts/900257.lua').absolutePath
 }
+tasks.register('verifyLuaChoiceSession', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.storyteam.storytelling.script.story.LuaChoiceSessionStandaloneTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyLuaChoiceSession') }
 tasks.register('extractGltfTestDependencies', Copy) {
     dependsOn verifyForgeDependencies
     from({ zipTree(forgeDependencyFiles.gfbs_gltf) })
@@ -441,85 +449,177 @@ tasks.named('processResources', ProcessResources).configure {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
-// The public candidate is always the new-map engine profile.
-def oldMapMixins = [
-    'minecraft.BlockEntityLegacyIdMixin',
-    'minecraft.DataPackLegacyIdMixin',
-    'minecraft.InfestedBlockMixin',
-    'minecraft.WaterlilyBlockMixin'
-] as Set
-def sourceMixinConfig = layout.projectDirectory.file('src/main/resources/mixins.storytelling.json')
-def stagedMixinConfig = layout.buildDirectory.file('generated/engine-only/mixins.storytelling.json')
-def stageEngineMixins = tasks.register('stageEngineMixins') {
-    inputs.file(sourceMixinConfig)
-    inputs.property('oldMapMixins', oldMapMixins.toList().sort())
-    outputs.file(stagedMixinConfig)
-    doLast {
-        def config = new groovy.json.JsonSlurper().parse(sourceMixinConfig.asFile)
-        def removed = [] as Set
-        ['mixins', 'client', 'server'].each { section ->
-            removed.addAll(config[section].findAll { oldMapMixins.contains(it) })
-            config[section] = config[section].findAll { !oldMapMixins.contains(it) }
+// Stage the engine profile separately; the regular artifact remains unchanged.
+if (providers.gradleProperty('engineOnly').isPresent()) {
+    def oldMapMixins = [
+        'minecraft.BlockEntityLegacyIdMixin',
+        'minecraft.DataPackLegacyIdMixin',
+        'minecraft.InfestedBlockMixin',
+        'minecraft.WaterlilyBlockMixin'
+    ] as Set
+    def sourceMixinConfig = layout.projectDirectory.file('src/main/resources/mixins.storytelling.json')
+    def stagedMixinConfig = layout.buildDirectory.file('generated/engine-only/mixins.storytelling.json')
+    def stageEngineMixins = tasks.register('stageEngineMixins') {
+        inputs.file(sourceMixinConfig)
+        inputs.property('oldMapMixins', oldMapMixins.toList().sort())
+        outputs.file(stagedMixinConfig)
+        doLast {
+            def config = new groovy.json.JsonSlurper().parse(sourceMixinConfig.asFile)
+            def removed = [] as Set
+            ['mixins', 'client', 'server'].each { section ->
+                removed.addAll(config[section].findAll { oldMapMixins.contains(it) })
+                config[section] = config[section].findAll { !oldMapMixins.contains(it) }
+            }
+            if (removed != oldMapMixins) {
+                throw new GradleException('Review the engine-only Mixin exclusions after changing the base config')
+            }
+            def file = stagedMixinConfig.get().asFile
+            file.parentFile.mkdirs()
+            file.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(config)) + '\n', 'UTF-8')
         }
-        if (removed != oldMapMixins) {
-            throw new GradleException('Review the engine-only Mixin exclusions after changing the base config')
+    }
+    def engineFiles = Set.of(
+        'assets/storytelling/lang/en_us.json',
+        'assets/storytelling/lang/ru_ru.json',
+        'assets/storytelling/models/item/script_reloader.json',
+        'assets/storytelling/textures/gui/engine/dialog/answer_bottom.png',
+        'assets/storytelling/textures/gui/engine/dialog/answer_bottom_selected.png',
+        'assets/storytelling/textures/gui/engine/dialog/answer_mid.png',
+        'assets/storytelling/textures/gui/engine/dialog/answer_mid_selected.png',
+        'assets/storytelling/textures/gui/engine/dialog/answer_top.png',
+        'assets/storytelling/textures/gui/engine/dialog/answer_top_selected.png',
+        'assets/storytelling/textures/gui/engine/dialog/dialog_name.png',
+        'assets/storytelling/textures/gui/engine/dialog/dialog_shadow.png',
+        'assets/storytelling/textures/gui/engine/chat_history/panel.png',
+        'assets/storytelling/textures/gui/engine/chat_history/background.png',
+        'assets/storytelling/textures/gui/engine/chat_history/header.png',
+        'assets/storytelling/textures/gui/engine/chat_history/footer.png',
+        'assets/storytelling/textures/gui/engine/chat_history/entry.png',
+        'assets/storytelling/textures/gui/engine/chat_history/avatar.png',
+        'assets/storytelling/textures/gui/engine/quests/bg.png',
+        'assets/storytelling/textures/gui/engine/quests/button.png',
+        'assets/storytelling/textures/gui/engine/quests/quest_task_line.png',
+        'assets/storytelling/textures/gui/engine/quests/quests_completed.png',
+        'assets/storytelling/textures/gui/engine/quests/quests_current.png',
+        'assets/storytelling/textures/gui/engine/quests/quests_failed.png'
+    )
+    tasks.named('processResources', ProcessResources).configure {
+        inputs.property('engineOnlyResources', engineFiles.sort())
+        dependsOn stageEngineMixins
+        filesMatching('mixins.storytelling.json') {
+            if (it.file == sourceMixinConfig.asFile) it.exclude()
         }
-        def file = stagedMixinConfig.get().asFile
-        file.parentFile.mkdirs()
-        file.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(config)) + '\n', 'UTF-8')
+        from stagedMixinConfig
+        // Old cloud dependencies are not shipped; neither provider declarations nor the
+        // old-map fluids/quest auto-name transformer belong in the engine-only profile.
+        exclude 'META-INF/services/io.grpc.*', 'META-INF/services/java.security.Provider',
+                'META-INF/coremods.json', 'META-INF/coremods/auto_names.js'
+        exclude { entry ->
+            def path = entry.relativePath.pathString
+            def sourcePath = path.replaceFirst('^(assets|data)/' + mod_id + '/', '$1/storytelling/')
+            (path.startsWith('assets/') || path.startsWith('data/')) &&
+                (entry.isDirectory() ? !engineFiles.any { it.startsWith(sourcePath + '/') } : !engineFiles.contains(sourcePath))
+        }
+        from 'src/engineOnly/resources'
+    }
+    tasks.named('jar', Jar).configure {
+        archiveClassifier = 'engine-only'
+        oldMapMixins.each { exclude 'com/storyteam/storytelling/mixins/' + it.replace('.', '/') + '.class' }
+        // The engine profile does not discover old Java scripts or construct the
+        // old systems. Exclude these disconnected entry points and their inner
+        // classes. The shared entity registry/renderer still needs RiddleEntity.
+        [
+            'init/system/RiddlesST',
+            'script/instances/backs/mechanics/S100Riddles',
+            'system/riddles/RiddlesSystem',
+            'system/riddles/command/RiddlesSubCommand'
+        ].each { legacyClass ->
+            def path = 'com/storyteam/storytelling/' + legacyClass
+            exclude path + '.class', path + '$*.class'
+        }
     }
 }
-def engineFiles = Set.of(
-    'assets/storytelling/lang/en_us.json',
-    'assets/storytelling/lang/ru_ru.json',
-    'assets/storytelling/models/item/script_reloader.json',
-    'assets/storytelling/textures/gui/engine/dialog/answer_bottom.png',
-    'assets/storytelling/textures/gui/engine/dialog/answer_bottom_selected.png',
-    'assets/storytelling/textures/gui/engine/dialog/answer_mid.png',
-    'assets/storytelling/textures/gui/engine/dialog/answer_mid_selected.png',
-    'assets/storytelling/textures/gui/engine/dialog/answer_top.png',
-    'assets/storytelling/textures/gui/engine/dialog/answer_top_selected.png',
-    'assets/storytelling/textures/gui/engine/dialog/dialog_name.png',
-    'assets/storytelling/textures/gui/engine/dialog/dialog_shadow.png',
-    'assets/storytelling/textures/gui/engine/quests/bg.png',
-    'assets/storytelling/textures/gui/engine/quests/button.png',
-    'assets/storytelling/textures/gui/engine/quests/quest_task_line.png',
-    'assets/storytelling/textures/gui/engine/quests/quests_completed.png',
-    'assets/storytelling/textures/gui/engine/quests/quests_current.png',
-    'assets/storytelling/textures/gui/engine/quests/quests_failed.png'
-)
-tasks.named('processResources', ProcessResources).configure {
-    inputs.property('engineOnlyResources', engineFiles.sort())
-    dependsOn stageEngineMixins
-    filesMatching('mixins.storytelling.json') {
-        if (it.file == sourceMixinConfig.asFile) it.exclude()
-    }
-    from stagedMixinConfig
-    // Old cloud dependencies are not shipped; neither provider declarations nor the
-    // old-map fluids/quest auto-name transformer belong in the engine-only profile.
-    exclude 'META-INF/services/io.grpc.*', 'META-INF/services/java.security.Provider',
-            'META-INF/coremods.json', 'META-INF/coremods/auto_names.js'
-    exclude { entry ->
-        def path = entry.relativePath.pathString
-        def sourcePath = path.replaceFirst('^(assets|data)/' + mod_id + '/', '$1/storytelling/')
-        (path.startsWith('assets/') || path.startsWith('data/')) &&
-            (entry.isDirectory() ? !engineFiles.any { it.startsWith(sourcePath + '/') } : !engineFiles.contains(sourcePath))
-    }
-    from 'src/engineOnly/resources'
+
+tasks.register('verifyStoryGuiPalette', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.storyteam.storytelling.client.screen.StoryGuiPaletteSmokeTest'
 }
-tasks.named('jar', Jar).configure {
-    archiveClassifier = 'engine-only'
-    oldMapMixins.each { exclude 'com/storyteam/storytelling/mixins/' + it.replace('.', '/') + '.class' }
-    // The engine profile does not discover old Java scripts or construct the
-    // old systems. Exclude these disconnected entry points and their inner
-    // classes. The shared entity registry/renderer still needs RiddleEntity.
-    [
-        'init/system/RiddlesST',
-        'script/instances/backs/mechanics/S100Riddles',
-        'system/riddles/RiddlesSystem',
-        'system/riddles/command/RiddlesSubCommand'
-    ].each { legacyClass ->
-        def path = 'com/storyteam/storytelling/' + legacyClass
-        exclude path + '.class', path + '$*.class'
-    }
+tasks.named('check') { dependsOn tasks.named('verifyStoryGuiPalette') }
+
+tasks.register('verifyStoryHistorySnapshot', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.storyteam.storytelling.net.StoryHistorySnapshotTest'
 }
+tasks.named('check') { dependsOn tasks.named('verifyStoryHistorySnapshot') }
+
+tasks.register('verifyDelayActionCheckpoint', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.storyteam.storytelling.script.performer.action.DelayActionCheckpointTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyDelayActionCheckpoint') }
+
+tasks.register('verifyF8PressActionCheckpoint', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.storyteam.storytelling.script.performer.action.F8PressActionCheckpointTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyF8PressActionCheckpoint') }
+
+tasks.register('verifyChatWaitCheckpoint', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.storyteam.storytelling.script.performer.action.ChatWaitCheckpointTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyChatWaitCheckpoint') }
+
+tasks.register('verifyCameraShotCheckpoint', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.storyteam.storytelling.script.story.camera.CameraShotCheckpointTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyCameraShotCheckpoint') }
+
+tasks.register('verifyNpcCameraFlightCheckpoint', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.storyteam.storytelling.script.story.camera.NpcCameraFlightCheckpointTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyNpcCameraFlightCheckpoint') }
+
+tasks.register('verifyCutscenePathMath', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.storyteam.storytelling.system._core.st_cutscene.CutscenePathMathTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyCutscenePathMath') }
+
+tasks.register('verifyLocalGuiTextures', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.storyteam.storytelling.client.gui.GuiTextureFilesSmokeTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyLocalGuiTextures') }
+
+tasks.register('verifyStoryDialogue', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.storyteam.storytelling.client.content.overlays.StoryDialogueTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyStoryDialogue') }
+
+tasks.register('verifyStoryHistoryLayout', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.storyteam.storytelling.client.screen.StoryHistoryLayoutTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyStoryHistoryLayout') }
+
+tasks.register('verifyStoryWorkspacePath', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.storyteam.storytelling.script.story.StoryWorkspacePathTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyStoryWorkspacePath') }

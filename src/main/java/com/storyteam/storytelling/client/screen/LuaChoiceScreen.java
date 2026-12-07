@@ -1,37 +1,44 @@
 package com.storyteam.storytelling.client.screen;
 
-import com.storyteam.storytelling.EngineProfile;
 import com.storyteam.storytelling.St;
+import com.storyteam.storytelling.client.screen.StoryScreenTheme.Part;
 import com.storyteam.storytelling.net.PacketLuaChoiceSelection;
-import com.storyteam.storytelling.util.RenderTools;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.Mth;
+import org.lwjgl.glfw.GLFW;
 import org.zeith.hammerlib.net.Network;
 
-/** Lua choices styled after the original Storytelling dialog, without its old dialog lifecycle. */
+/** A Lua choice with replaceable story-menu textures and independent prompt scrolling. */
 public final class LuaChoiceScreen extends Screen {
    private static final ResourceLocation SHADOW = dialogTexture("dialog_shadow");
    private static final ResourceLocation NAMEPLATE = dialogTexture("dialog_name");
-   private static final int TEXT_COLOR = 0x42C7FF;
    private final int scriptId;
    private final int actionIndex;
+   private final UUID token;
    private final String[] labels;
    private final List<ChoiceButton> buttons = new ArrayList<>();
    private int contentHeight;
    private int scroll;
+   private int promptScroll;
+   private List<FormattedCharSequence> promptLines = List.of();
    private boolean textured;
+   private StoryScreenTheme theme;
 
-   public LuaChoiceScreen(int scriptId, int actionIndex, String prompt, String[] labels) {
+   public LuaChoiceScreen(int scriptId, int actionIndex, UUID token, String prompt, String[] labels) {
       super(Component.literal(prompt));
       this.scriptId = scriptId;
       this.actionIndex = actionIndex;
+      this.token = token;
       this.labels = labels;
    }
 
@@ -39,21 +46,29 @@ public final class LuaChoiceScreen extends Screen {
       return this.scriptId == scriptId && this.actionIndex == actionIndex;
    }
 
+   boolean matches(int scriptId, int actionIndex, UUID token) {
+      return matches(scriptId, actionIndex) && this.token.equals(token);
+   }
+
    private static ResourceLocation dialogTexture(String name) {
-      return St.tx((EngineProfile.engineOnly() ? "gui/engine/dialog/" : "gui/dialog/") + name);
+      return St.tx("gui/engine/dialog/" + name);
    }
 
    @Override protected void init() {
-      textured = !EngineProfile.engineOnly() || EngineGuiTextures.available(minecraft, SHADOW, NAMEPLATE,
+      if (theme == null) theme = new StoryScreenTheme(minecraft, StoryScreenTheme.ScreenKind.CHOICE);
+      textured = EngineGuiTextures.available(minecraft, SHADOW, NAMEPLATE,
          ChoiceButton.TOP, ChoiceButton.MID, ChoiceButton.BOTTOM,
          ChoiceButton.TOP_SELECTED, ChoiceButton.MID_SELECTED, ChoiceButton.BOTTOM_SELECTED);
       buttons.clear();
+      int buttonWidth = Math.max(1, Math.min(166, width - 18));
+      promptLines = font.split(title, Math.max(1, width - 2 * promptX() - 10));
+      promptScroll = Mth.clamp(promptScroll, 0, maxPromptScroll());
       int y = 8;
       for (int i = 0; i < labels.length; i++) {
          if (labels[i] == null) continue;
          int number = i + 1;
-         ChoiceButton button = new ChoiceButton(8, y, Component.literal(number + ". " + labels[i]), textured, b -> {
-            Network.sendToServer(new PacketLuaChoiceSelection(scriptId, actionIndex, number));
+         ChoiceButton button = new ChoiceButton(8, y, buttonWidth, Component.literal(number + ". " + labels[i]), textured, theme, b -> {
+            Network.sendToServer(new PacketLuaChoiceSelection(scriptId, actionIndex, token, number));
             onClose();
          });
          buttons.add(addRenderableWidget(button));
@@ -63,49 +78,118 @@ public final class LuaChoiceScreen extends Screen {
       positionButtons();
    }
 
+   private int footerHeight() { return Math.min(80, Math.max(24, height / 2)); }
+   private int choiceHeight() { return Math.max(1, height - footerHeight()); }
+   private int promptX() { return Math.min(36, Math.max(6, width / 10)); }
+   private int promptY() { return choiceHeight() + Math.min(30, Math.max(16, footerHeight() / 2)); }
+   private int promptVisibleLines() { return Math.max(1, (height - promptY() - 3) / font.lineHeight); }
+   private int maxPromptScroll() { return Math.max(0, promptLines.size() - promptVisibleLines()); }
+   private int maxChoiceScroll() { return Math.max(0, contentHeight - choiceHeight()); }
+
    private void positionButtons() {
+      scroll = Mth.clamp(scroll, 0, maxChoiceScroll());
       int y = 8 - scroll;
       for (ChoiceButton button : buttons) {
          button.setY(y);
-         button.active = y + button.getHeight() <= height - 80 && y >= 0;
          y += button.getHeight() + 5;
       }
    }
 
+   @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+      return mouseY >= 0 && mouseY < choiceHeight() && super.mouseClicked(mouseX, mouseY, button);
+   }
+
    @Override public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
-      int maxScroll = Math.max(0, contentHeight - (height - 80));
-      scroll = Math.max(0, Math.min(maxScroll, scroll - (int) Math.signum(amount) * 20));
-      positionButtons();
+      int direction = (int) Math.signum(amount);
+      if (mouseY >= choiceHeight()) promptScroll = Mth.clamp(promptScroll - direction, 0, maxPromptScroll());
+      else {
+         scroll -= direction * 20;
+         positionButtons();
+      }
+      return direction != 0;
+   }
+
+   @Override public void setFocused(GuiEventListener focused) {
+      super.setFocused(focused);
+      if (focused instanceof ChoiceButton button) {
+         if (button.getY() < 0 || button.getHeight() >= choiceHeight()) scroll += button.getY();
+         else if (button.getY() + button.getHeight() > choiceHeight()) {
+            scroll += button.getY() + button.getHeight() - choiceHeight();
+         }
+         positionButtons();
+      }
+   }
+
+   @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
+      int direction = switch (key) {
+         case GLFW.GLFW_KEY_PAGE_UP -> -1;
+         case GLFW.GLFW_KEY_PAGE_DOWN -> 1;
+         default -> 0;
+      };
+      if (direction == 0) return super.keyPressed(key, scanCode, modifiers);
+      if (hasShiftDown()) promptScroll = Mth.clamp(promptScroll + direction * promptVisibleLines(), 0, maxPromptScroll());
+      else {
+         scroll += direction * Math.max(10, choiceHeight() - 10);
+         positionButtons();
+      }
       return true;
    }
 
    @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-      if (!textured) {
-         graphics.fill(0, height - 79, width, height, 0xEB101C28);
-         graphics.fill(0, height - 79, width, height - 78, 0xFF3B647E);
-      } else {
-         int shadowHeight = Math.min(270, height);
-         drawTexture(graphics, SHADOW, 0, height - shadowHeight, width, shadowHeight, 480, 270);
-         drawTexture(graphics, NAMEPLATE, 28, height - 62, 103, 3, 103, 3);
+      int shadowHeight = Math.min(270, height);
+      if (!theme.drawOverride(graphics, Part.SHADOW, 0, height - shadowHeight, width, shadowHeight)) {
+         if (textured) EngineGuiTextures.blit(graphics, SHADOW, 0, height - shadowHeight, width, shadowHeight, 480, 270);
+         else {
+            graphics.fill(0, choiceHeight(), width, height, 0xEB101A13);
+            graphics.fill(0, choiceHeight(), width, choiceHeight() + 1, StoryMenuColors.EDGE);
+         }
       }
-      graphics.drawCenteredString(font, Component.literal("ВЫБОР"), 80, height - 72, TEXT_COLOR);
-      List<FormattedCharSequence> prompt = font.split(title, Math.max(100, width - 160));
-      for (int i = 0; i < prompt.size() && i < 4; i++) {
-         graphics.drawString(font, prompt.get(i), 36, height - 50 + i * 9, TEXT_COLOR, false);
+      int titleX = Math.min(80, width / 2);
+      int plateWidth = Math.min(103, Math.max(1, width - 12));
+      int plateX = Math.max(6, titleX - plateWidth / 2);
+      int plateY = Math.min(choiceHeight() + 18, promptY() - 4);
+      if (!theme.drawOverride(graphics, Part.NAMEPLATE, plateX, plateY, plateWidth, 3)) {
+         if (theme.palette.accent() != null) {
+            graphics.fill(plateX, plateY, plateX + plateWidth, plateY + 3, theme.palette.accent());
+         } else if (textured) {
+            EngineGuiTextures.blit(graphics, NAMEPLATE, plateX, plateY, plateWidth, 3, 103, 3);
+         }
       }
-      graphics.enableScissor(0, 0, width, Math.max(0, height - 80));
-      super.render(graphics, mouseX, mouseY, partialTick);
-      graphics.disableScissor();
+      graphics.drawCenteredString(font, Component.literal("ВЫБОР"), titleX, choiceHeight() + 5,
+         StoryGuiPalette.or(theme.palette.title(), StoryMenuColors.HEADING));
+      graphics.enableScissor(0, promptY(), width, height);
+      try {
+         int end = Math.min(promptLines.size(), promptScroll + promptVisibleLines());
+         for (int i = promptScroll; i < end; i++) {
+            graphics.drawString(font, promptLines.get(i), promptX(), promptY() + (i - promptScroll) * font.lineHeight,
+               StoryGuiPalette.or(theme.palette.text(), StoryMenuColors.TEXT), false);
+         }
+         drawScrollBar(graphics, width - 5, promptY(), height - promptY(), maxPromptScroll(), promptScroll);
+      } finally {
+         graphics.disableScissor();
+      }
+      graphics.enableScissor(0, 0, width, choiceHeight());
+      try {
+         super.render(graphics, mouseX, mouseY < choiceHeight() ? mouseY : -1, partialTick);
+      } finally {
+         graphics.disableScissor();
+      }
+      drawScrollBar(graphics, buttons.isEmpty() ? width - 5 : buttons.get(0).getWidth() + 12,
+         0, choiceHeight(), maxChoiceScroll(), scroll);
    }
 
-   private static void drawTexture(GuiGraphics graphics, ResourceLocation texture, int x, int y,
-                                   int width, int height, int texWidth, int texHeight) {
-      if (EngineProfile.engineOnly()) {
-         EngineGuiTextures.blit(graphics, texture, x, y, width, height, texWidth, texHeight);
-      } else {
-         RenderTools.bindText(texture);
-         RenderTools.blitWithBlend(graphics, x, y, width, height, 0, 0, texWidth, texHeight, texWidth, texHeight, 1);
-      }
+   private void drawScrollBar(GuiGraphics graphics, int x, int top, int span, int maximum, int value) {
+      if (maximum <= 0 || span <= 0) return;
+      int size = Math.min(span, Math.max(4, span * span / (span + maximum)));
+      int y = top + (span - size) * value / maximum;
+      graphics.fill(x, top, x + 2, top + span, StoryMenuColors.TRACK);
+      graphics.fill(x, y, x + 2, y + size, StoryGuiPalette.or(theme.palette.accent(), StoryMenuColors.ACCENT));
+   }
+
+   @Override public void removed() {
+      if (theme != null) theme.close();
+      theme = null;
+      super.removed();
    }
 
    @Override public boolean isPauseScreen() { return false; }
@@ -120,39 +204,42 @@ public final class LuaChoiceScreen extends Screen {
       private final List<FormattedCharSequence> lines;
 
       private final boolean textured;
+      private final StoryScreenTheme theme;
 
-      ChoiceButton(int x, int y, Component label, boolean textured, OnPress onPress) {
-         super(x, y, 166, buttonHeight(label), label, onPress, DEFAULT_NARRATION);
+      ChoiceButton(int x, int y, int width, Component label, boolean textured, StoryScreenTheme theme, OnPress onPress) {
+         super(x, y, width, 1, label, onPress, DEFAULT_NARRATION);
          this.textured = textured;
-         lines = Minecraft.getInstance().font.split(label, 139);
-      }
-
-      private static int buttonHeight(Component label) {
-         return 30 + Minecraft.getInstance().font.split(label, 139).size() * 9;
+         this.theme = theme;
+         var font = Minecraft.getInstance().font;
+         lines = font.split(label, Math.max(1, width - 27));
+         setHeight(30 + lines.size() * font.lineHeight);
       }
 
       @Override protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
          boolean selected = isHoveredOrFocused();
          if (!textured) {
             int x = getX(), y = getY();
-            graphics.fill(x, y, x + getWidth(), y + getHeight(), selected ? 0xFF5ABCE4 : 0xFF385569);
+            graphics.fill(x, y, x + getWidth(), y + getHeight(), selected ? StoryMenuColors.ACCENT : StoryMenuColors.EDGE);
             graphics.fill(x + 1, y + 1, x + getWidth() - 1, y + getHeight() - 1,
-               selected ? 0xF029495D : 0xE8172734);
-         } else {
-            drawSegment(graphics, selected ? TOP_SELECTED : TOP, getY(), 16);
-            drawSegment(graphics, selected ? MID_SELECTED : MID, getY() + 16, getHeight() - 32);
-            drawSegment(graphics, selected ? BOTTOM_SELECTED : BOTTOM, getY() + getHeight() - 16, 16);
+               selected ? StoryMenuColors.SELECTED : StoryMenuColors.SURFACE);
          }
+         drawSegment(graphics, selected ? Part.TOP_SELECTED : Part.TOP, selected ? TOP_SELECTED : TOP, getY(), 16);
+         drawSegment(graphics, selected ? Part.MID_SELECTED : Part.MID, selected ? MID_SELECTED : MID,
+            getY() + 16, getHeight() - 32);
+         drawSegment(graphics, selected ? Part.BOTTOM_SELECTED : Part.BOTTOM, selected ? BOTTOM_SELECTED : BOTTOM,
+            getY() + getHeight() - 16, 16);
          int textY = getY() + 15;
          for (FormattedCharSequence line : lines) {
-            graphics.drawString(Minecraft.getInstance().font, line, getX() + 15, textY, TEXT_COLOR, false);
-            textY += 9;
+            graphics.drawString(Minecraft.getInstance().font, line, getX() + 15, textY, StoryGuiPalette.or(theme.palette.text(), StoryMenuColors.TEXT), false);
+            textY += Minecraft.getInstance().font.lineHeight;
          }
       }
 
-      private void drawSegment(GuiGraphics graphics, ResourceLocation texture, int y, int segmentHeight) {
+      private void drawSegment(GuiGraphics graphics, Part part, ResourceLocation texture, int y, int segmentHeight) {
          if (segmentHeight <= 0) return;
-         drawTexture(graphics, texture, getX(), y, 166, segmentHeight, 166, 16);
+         if (!theme.drawOverride(graphics, part, getX(), y, getWidth(), segmentHeight) && textured) {
+            EngineGuiTextures.blit(graphics, texture, getX(), y, getWidth(), segmentHeight, 166, 16);
+         }
       }
    }
 }
